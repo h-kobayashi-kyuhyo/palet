@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>冷凍倉庫空き状況 一括管理アプリ</title>
+  <script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7f6; margin: 0; padding: 20px; color: #333; }
+    .container { max-width: 1100px; margin: 0 auto; background-color: #ffffff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1); }
+    h2 { color: #007bff; text-align: center; margin-bottom: 20px; }
+    h3 { color: #007bff; border-bottom: 2px solid #eee; padding-bottom: 5px; margin-top: 30px; }
+
+    /* タブ切り替え */
+    .tab-bar { display: flex; margin-bottom: 20px; }
+    .tab-button { flex-grow: 1; padding: 15px 0; border: none; background-color: #e9ecef; color: #495057; cursor: pointer; font-size: 16px; border-radius: 5px 5px 0 0; transition: background-color 0.3s; }
+    .tab-button.active { background-color: #007bff; color: white; }
+    .tab-button:not(.active):hover { background-color: #dee2e6; }
+    .tab-content { padding: 10px 0; }
+    .content-item { display: none; }
+    
+    /* フォーム/コントロール */
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+    .form-group { margin-bottom: 15px; }
+    label { display: block; margin-bottom: 5px; font-weight: 600; }
+    input[type="date"], select { 
+      width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 16px; 
+    }
+
+    /* 入力テーブル */
+    .kuban-input-table { width: 100%; border-collapse: collapse; margin-top: 15px; table-layout: auto; }
+    .kuban-input-table th, .kuban-input-table td { border: 1px solid #ddd; padding: 8px; text-align: center; font-size: 13px; }
+    .kuban-input-table th { background-color: #e9ecef; color: #333; }
+    .kuban-input-table td:first-child { font-weight: bold; background-color: #f8f8f8; }
+    .kuban-input-table input[type="number"], .kuban-input-table input[type="text"] { width: 90%; padding: 5px; border: 1px solid #ccc; text-align: center; background-color: #fff; }
+    .kuban-input-table input[disabled] { background-color: #e0e0e0; cursor: not-allowed; }
+    .registered-row td { background-color: #e6f7ff; } /* 登録済みの行の背景色 */
+
+    /* t数入力エリア */
+    .tonnage-controls { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 20px; padding: 15px; border: 1px solid #ddd; border-radius: 5px; background-color: #f9f9f9; }
+    .tonnage-controls input { width: 95%; padding: 8px; }
+    .tonnage-controls button { width: 100%; margin-top: 0; padding: 10px; font-size: 14px; background-color: #6c757d; }
+
+    /* メッセージ/ボタン */
+    button { background-color: #28a745; color: white; padding: 12px 20px; border: none; border-radius: 4px; cursor: pointer; width: 100%; font-size: 18px; transition: background-color 0.3s; margin-top: 20px; }
+    button:hover:not(:disabled) { background-color: #218838; }
+    button:disabled { background-color: #90ee90; cursor: not-allowed; }
+    #responseMessage { margin-top: 20px; padding: 15px; border-radius: 4px; text-align: center; font-weight: bold; display: none; }
+    .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    .edit-mode-btn { background-color: #ffc107; }
+
+    /* データ一覧 */
+    .data-table-container { overflow-x: auto; margin-top: 20px; }
+    .data-table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 13px; }
+    .data-table th, .data-table td { border: 1px solid #ddd; padding: 8px; text-align: center; }
+    .data-table th { background-color: #f2f2f2; color: #333; }
+    .data-table tr:nth-child(even) { background-color: #f9f9f9; }
+    .action-btn { padding: 5px 8px; margin: 2px; font-size: 12px; border: none; border-radius: 3px; cursor: pointer; }
+    .edit-btn { background-color: #ffc107; color: #333; }
+    .delete-btn { background-color: #dc3545; color: white; }
+    
+    /* 確認画面テーブル */
+    .summary-table { width: 100%; border-collapse: collapse; margin-top: 15px; table-layout: fixed; }
+    .summary-table th, .summary-table td { border: 1px solid #ddd; padding: 10px; text-align: center; font-size: 14px; }
+    .summary-table th { background-color: #007bff; color: white; }
+    .summary-table .sub-header { background-color: #f2f2f2; color: #333; }
+    .rate-good { color: green; font-weight: bold; }
+    .rate-warn { color: orange; font-weight: bold; }
+    .rate-danger { color: red; font-weight: bold; }
+
+    /* 追加スタイル：戻るボタン */
+    #backToBulkButton { 
+      background-color: #6c757d; 
+      width: auto; 
+      margin-top: 10px; 
+      padding: 8px 15px;
+      font-size: 14px;
+      display: none; /* 初期状態は非表示 */
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>冷凍倉庫 空き状況管理アプリ</h2>
+
+    <div class="tab-bar">
+      <button class="tab-button active" onclick="openTab('register',event)">空き登録</button>
+      <button class="tab-button " onclick="openTab('confirm',event)">空き状況確認</button>
+    </div>
+
+    <div class="tab-content">
+      <div id="register" class="content-item active">
+        <h3>空き状況 一括入力</h3>
+        
+        <div class="controls">
+            <div class="form-group">
+              <label for="inputDate">入力対象日付</label>
+              <input type="date" id="inputDate" required>
+            </div>
+            <div class="form-group">
+              <label for="registerWarehouseSelect">拠点を選択</label>
+              <select id="registerWarehouseSelect" required>
+                  <option value="" disabled selected>拠点を選択してください</option>
+              </select>
+            </div>
+        </div>
+
+        <h4>拠点全体 t数入力 (<span id="tonnageWarehouseName">選択してください</span>)</h4>
+        <form id="tonnageForm">
+          <div class="tonnage-controls">
+            <div class="form-group">
+              <label for="inboundT">入庫t数</label>
+              <input type="text" id="inboundT" placeholder="t数">
+            </div>
+            <div class="form-group">
+              <label for="outboundT">出庫t数</label>
+              <input type="text" id="outboundT" placeholder="t数">
+            </div>
+            <div class="form-group">
+              <label for="stockT">在庫t数</label>
+              <input type="text" id="stockT" placeholder="t数">
+            </div>
+            <div class="form-group" style="margin-top: 24px;">
+              <button type="submit" id="tonnageSubmitButton" disabled>t数登録/更新</button>
+            </div>
+          </div>
+          <input type="hidden" id="tonnageRowIndex" value="">
+          <input type="hidden" id="tonnageDate" value="">
+          <input type="hidden" id="tonnageWarehouse" value="">
+          <div id="tonnageResponseMessage" style="text-align: center;"></div>
+        </form>
+
+        <form id="vacancyForm">
+          <h4>倉番別 空き枚数入力 (<span id="vacancyWarehouseName">選択してください</span>)</h4>
+          <button type="button" id="backToBulkButton" onclick="backToBulkMode()">一括入力モードに戻る</button> <div id="kubanInputArea">
+            <p style="text-align: center; color: #666;">日付と拠点を選択し、「空き枚数取得」ボタンを押してください。</p>
+          </div>
+          <button type="button" id="loadKubanButton" onclick="loadKubanData()" disabled>空き枚数取得</button>
+
+          <button type="submit" id="submitButton" disabled style="margin-top: 30px;">登録</button>
+        </form>
+        <div id="responseMessage"></div>
+
+        <h3>拠点別 最新入力履歴（管理用）</h3>
+        <p>拠点と日付で集約された最新の入力データセットを表示しています。</p>
+        <div class="data-table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>操作</th>
+                <th>入力日付</th>
+                <th>拠点</th>
+                <th>空き枚数(通路以外)</th>
+                <th>入庫t数</th>
+                <th>出庫t数</th>
+                <th>在庫t数</th>
+                <th>最終更新</th>
+              </tr>
+            </thead>
+            <tbody id="dataTableBody">
+              <tr><td colspan="8">データを読み込み中です...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="confirm" class="content-item">
+        <h3>空き状況確認 ダッシュボード</h3>
+        <div class="controls">
+          <div class="form-group">
+            <label for="confirmDate">確認対象日付</label>
+            <input type="date" id="confirmDate" required onchange="loadDashboard()">
+          </div>
+          <div class="form-group">
+            <label for="confirmWarehouseSelect">拠点を選択</label>
+            <select id="confirmWarehouseSelect" required required onchange="loadDashboard()">  
+                <option value="" disabled selected>拠点を選択してください</option>
+                        
+            </select>
+          </div>
+        </div>
+
+        <h4>集計結果</h4>
+        <div id="summaryTableArea" style="display:none">
+          <p style="text-align: center;">日付と拠点を選択してください。</p>
+        </div>
+
+        <h4>拠点別空き状況グラフ</h4>
+        <div id="chart_div" style="display:none"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let APP_CONFIG = {}; 
+    let ALL_DATA_CACHE = []; 
+    let CURRENT_DATA_CACHE = { vacancy: [], tonnage: {} }; 
+
+    google.charts.load('current', {'packages':['corechart', 'bar']});
+
+    // GASから渡された倉庫名リストを変数に格納 (GASのスクリプトレットを使用)
+    const WAREHOUSE_NAMES_FROM_GAS = <?= JSON.stringify(ALL_WAREHOUSES) ?>
+
+    document.addEventListener('DOMContentLoaded', function() {
+      const today = new Date();
+      document.getElementById('inputDate').valueAsDate = today;
+      document.getElementById('confirmDate').valueAsDate = today;
+      
+      google.script.run.withSuccessHandler(initializeApp).getAppConfig();
+    });
+ 
+    function initializeApp(config) {
+      APP_CONFIG = config;
+      //populateSelects(config.warehouses); 
+      loadDataList(); 
+      
+      const allWarehouse=config.warehouses;  
+
+      const registerSelect = document.getElementById('registerWarehouseSelect');
+         
+      if (registerSelect){
+        
+        const onlyWarehouses=allWarehouse.slice(1);
+
+          onlyWarehouses.forEach(warehouseName => {
+                const option = document.createElement('option');
+                option.value = warehouseName;
+                option.textContent = warehouseName;
+                registerSelect.appendChild(option);
+        });
+        registerSelect.addEventListener('change',handleRegisterWarehouseChange);
+      }
+
+     // 【空き状況確認 (confirm) 側】: '全体' を含むリストを適用し、'全体' をデフォルトに設定
+
+      const confirmSelect = document.getElementById('confirmWarehouseSelect'); 
+
+      if (confirmSelect) {
+          
+          confirmSelect.innerHTML='';
+
+        // '全体' を含むリストを適用
+        allWarehouse.forEach(warehouseName => {
+            const option = document.createElement('option');
+            option.value = warehouseName;
+            option.textContent = warehouseName;
+            
+            // 要望通り、'全体' をデフォルト値 (selected) にする
+            if (warehouseName === '全体') {
+                option.selected = true; 
+            }
+            
+            confirmSelect.appendChild(option);
+        });
+         confirmSelect.addEventListener('change',loadDashboard);
+     }
+    }
+
+    function handleRegisterWarehouseChange(){
+        const registerSelect=document.getElementById('registerWarehouseSelect');
+        const selectedWarehouse=registerSelect.value;
+
+        document.getElementById('loadKubanButton').disabled = false;
+        document.getElementById('kubanInputArea').innerHTML = '<p style="text-align: center; color: #666;">「空き枚数取得」ボタンを押してください。</p>';
+        document.getElementById('vacancyWarehouseName').textContent = selectedWarehouse || '選択してください';
+        document.getElementById('tonnageWarehouseName').textContent = selectedWarehouse || '選択してください';
+        
+        document.getElementById('tonnageWarehouse').value = selectedWarehouse;
+        document.getElementById('tonnageDate').value = document.getElementById('inputDate').value;
+        document.getElementById('tonnageSubmitButton').disabled = !selectedWarehouse;
+        
+        // 戻るボタンを非表示にする
+        document.getElementById('backToBulkButton').style.display = 'none';
+
+        resetForm();
+      }
+
+      document.getElementById('inputDate').addEventListener('change', () => {
+          document.getElementById('tonnageDate').value = document.getElementById('inputDate').value;
+          // 戻るボタンを非表示にする
+          document.getElementById('backToBulkButton').style.display = 'none';
+          resetForm();
+      });
+    
+
+    function openTab(tabName,e) {
+      const contents = document.getElementsByClassName('content-item');
+      for (let i = 0; i < contents.length; i++) {
+        contents[i].style.display = 'none';
+      }
+
+      const buttons = document.getElementsByClassName('tab-button');
+      for (let i = 0; i < buttons.length; i++) {
+        buttons[i].classList.remove('active');
+        if (buttons[i].onclick && buttons[i].onclick.toString().includes("openTab('"+tabName+"'")){
+            buttons[i].classList.add('active');
+        }
+      }
+
+      document.getElementById(tabName).style.display = 'block';
+      //event.currentTarget.classList.add('active');
+      
+      if (tabName === 'confirm') {
+        loadDashboard(); // 確認画面は今回は省略
+      } else {
+        // 登録タブに戻った際、戻るボタンを非表示にリセット
+        document.getElementById('backToBulkButton').style.display = 'none';
+      }
+    }
+
+    // ---------------------- 1. 空き登録機能 ----------------------
+    
+    /** 庫番データとt数データ取得、入力エリア生成 */
+    function loadKubanData() {
+        const date = document.getElementById('inputDate').value;
+        const warehouse = document.getElementById('registerWarehouseSelect').value;
+        const messageDiv = document.getElementById('responseMessage');
+        const loadButton = document.getElementById('loadKubanButton');
+        const tonnageSubmitButton = document.getElementById('tonnageSubmitButton');
+
+        if (!date || !warehouse) {
+            messageDiv.textContent = '日付と拠点を選択してください。';
+            messageDiv.className = 'error';
+            messageDiv.style.display = 'block';
+            return;
+        }
+        
+        loadButton.disabled = true;
+        tonnageSubmitButton.disabled = true;
+        messageDiv.style.display = 'none';
+        document.getElementById('tonnageResponseMessage').textContent = '';
+
+        // 【修正】一括入力モードに戻った際は、戻るボタンを非表示にする
+        document.getElementById('backToBulkButton').style.display = 'none';
+
+        google.script.run
+          .withSuccessHandler(handleLoadDataResponse)
+          .withFailureHandler(err => {
+              messageDiv.textContent = 'データ取得中にエラー: ' + err;
+              messageDiv.className = 'error';
+              messageDiv.style.display = 'block';
+              loadButton.disabled = false;
+              tonnageSubmitButton.disabled = false;
+          })
+          .getLatestVacancyDataByWarehouse(date, warehouse);
+    }
+    
+    function handleLoadDataResponse(data) {
+        CURRENT_DATA_CACHE = data;
+        renderTonnageInputs(data.tonnage);
+        renderKubanInputs(data.vacancy);
+        document.getElementById('loadKubanButton').disabled = false;
+        document.getElementById('tonnageSubmitButton').disabled = false;
+    }
+
+    /** 取得したt数データで入力欄を生成・更新 */
+    function renderTonnageInputs(tonnageData) {
+        document.getElementById('inboundT').value = tonnageData.inboundT > 0 ? tonnageData.inboundT : '';
+        document.getElementById('outboundT').value = tonnageData.outboundT > 0 ? tonnageData.outboundT : '';
+        document.getElementById('stockT').value = tonnageData.stockT > 0 ? tonnageData.stockT : '';
+        document.getElementById('tonnageRowIndex').value = tonnageData.rowIndex || '';
+
+        const statusText = tonnageData.status === 'registered' ? 't数:登録済' : 't数:未登録';
+        document.getElementById('tonnageResponseMessage').textContent = statusText;
+        document.getElementById('tonnageResponseMessage').style.color = tonnageData.status === 'registered' ? 'green' : 'red';
+    }
+    function calculateMaxCapacity(capacity){
+      return(capacity.rack||0)+(capacity.floor||0);    
+    }
+    //* 取得した空き枚数データで入力欄を生成・更新 */
+    function renderKubanInputs(vacancyData) {
+        const inputArea = document.getElementById('kubanInputArea');
+
+        let html = `
+            <table class="kuban-input-table">
+                <thead>
+                    <tr>
+                        <th style="width: 15%">倉番 （Max収容枚数）</th>
+                        <th>ラック空き枚数</th>
+                        <th>床置き空き枚数</th>
+                        <th>通路置き枚数</th>
+                        <th style="width: 15%">ステータス</th>
+                    </tr>
+                </thead>
+                <tbody>
+        `;
+
+        vacancyData.forEach(item => {
+            const isRegistered = item.status === 'registered';
+            const rowClass = isRegistered ? 'table-success' : '';
+            const statusText = isRegistered ? `登録済 (ID:${item.rowIndex})` : '未登録';
+            const capacity=item.capacity;
+            //最大収容枚数を計算
+            const maxCapacity=calculateMaxCapacity(capacity);
+            const kubanDisplay=`${item.kuban} (${maxCapacity}枚)`;
+
+            // 【修正箇所】ラックの最大収容枚数が0の場合、入力を無効化する
+            const rackDisabled = (item.capacity?.rack || 0) === 0;
+            const floorDisabled = (item.capacity?.floor || 0) === 0;
+            html += `
+                <tr class="${rowClass}" data-kuban="${item.kuban}" data-row-index="${item.rowIndex || ''}">
+                <td style="font-weight: bold;">${kubanDisplay}</td>                 
+                    
+                    <td><input type="number" min="0" data-type="rack" data-kuban="${item.kuban}" value="${isRegistered ? item.rack : ''}" ${rackDisabled ? 'disabled' : ''}></td>
+                    <td><input type="number" min="0" data-type="floor" data-kuban="${item.kuban}" value="${isRegistered ? item.floor : ''}"${floorDisabled ? 'disabled' : ''}></td>
+                    <td><input type="number" min="0" data-type="aisle" data-kuban="${item.kuban}" value="${isRegistered ? item.aisle : ''}"></td>
+                    
+                    <td style="font-size: 11px; color: ${isRegistered ? 'green' : 'red'};">${statusText}</td>
+                </tr>
+            `;
+        });
+
+        
+        html += `</tbody></table>`;
+        inputArea.innerHTML = html;
+        document.getElementById('submitButton').disabled = false;
+    }
+
+    /** フォーム送信処理（t数登録/更新） */
+    document.getElementById('tonnageForm').addEventListener('submit', function(e) {
+      e.preventDefault(); 
+      const button = document.getElementById('tonnageSubmitButton');
+      const messageDiv = document.getElementById('tonnageResponseMessage');
+      
+      messageDiv.textContent = '登録中...';
+      button.disabled = true; 
+
+      const formData = {
+          rowIndex: document.getElementById('tonnageRowIndex').value,
+          inputDate: document.getElementById('inputDate').value,
+          warehouse: document.getElementById('registerWarehouseSelect').value,
+          inboundT: document.getElementById('inboundT').value,
+          outboundT: document.getElementById('outboundT').value,
+          stockT: document.getElementById('stockT').value
+      };
+      
+      google.script.run
+        .withSuccessHandler(handleTonnageResponse)
+        .recordWarehouseTonnage(formData);
+    });
+
+    /** フォーム送信後の応答処理 (t数) */
+    function handleTonnageResponse(result) {
+      const messageDiv = document.getElementById('tonnageResponseMessage');
+      const button = document.getElementById('tonnageSubmitButton');
+      
+      button.disabled = false; 
+      messageDiv.textContent = result.message;
+      
+      if (result.status === 'success') {
+        messageDiv.style.color = 'green';
+        loadKubanData(); 
+        loadDataList(); 
+      } else {
+        messageDiv.style.color = 'red';
+      }
+    }
+
+
+    /** フォーム送信処理（空き枚数登録） */
+    document.getElementById('vacancyForm').addEventListener('submit', function(e) {
+      e.preventDefault(); 
+      const form = e.target;
+      const button = document.getElementById('submitButton');
+      const messageDiv = document.getElementById('responseMessage');
+      
+      messageDiv.style.display = 'none';
+      button.disabled = true; 
+
+      const inputDate = document.getElementById('inputDate').value;
+      const warehouse = document.getElementById('registerWarehouseSelect').value;
+
+      const formDataArray = [];
+      const kubanRows = document.querySelectorAll('#kubanInputArea tr[data-kuban]');
+      
+      kubanRows.forEach(row => {
+        const rackInput = row.querySelector('input[data-type="rack"]');
+        const floorInput = row.querySelector('input[data-type="floor"]');
+        const aisleInput = row.querySelector('input[data-type="aisle"]');
+        const rowIndex = row.getAttribute('data-row-index');
+        
+        // 値が一つでも入力されている、または元々登録済みの場合は送信対象とする
+        if (rackInput.value || floorInput.value || aisleInput.value || rowIndex) {
+            formDataArray.push({
+                rowIndex: rowIndex || '', 
+                inputDate: inputDate,
+                warehouse: warehouse,
+                kuban: row.getAttribute('data-kuban'),
+                // 未入力は 0 として扱う
+                rack: rackInput.value || '0', 
+                floor: floorInput.value || '0',
+                aisle: aisleInput.value || '0'
+            });
+        }
+      });
+      
+      if (formDataArray.length === 0) {
+        handleVacancyResponse({ status: 'error', message: '送信対象となる空き枚数の入力データがありません。' });
+        return;
+      }
+      
+      google.script.run
+        .withSuccessHandler(handleVacancyResponse)
+        .recordMultipleData(formDataArray);
+    });
+
+    /** フォーム送信後の応答処理 (空き枚数) */
+    function handleVacancyResponse(result) {
+      const messageDiv = document.getElementById('responseMessage');
+      const button = document.getElementById('submitButton');
+      
+      button.disabled = false; 
+      messageDiv.textContent = result.message;
+      messageDiv.style.display = 'block';
+      
+      if (result.status === 'success') {
+        messageDiv.className = 'success';
+        loadKubanData(); 
+        loadDataList(); 
+      } else {
+        messageDiv.className = 'error';
+      }
+    }
+
+    /** フォームをリセット */
+    function resetForm() {
+      document.getElementById('submitButton').textContent = '登録';
+      document.getElementById('submitButton').style.backgroundColor = '#28a745';
+      document.getElementById('submitButton').disabled = !document.getElementById('registerWarehouseSelect').value;
+      
+      // 戻るボタンを非表示にリセット
+      document.getElementById('backToBulkButton').style.display = 'none';
+    }
+
+
+    // ---------------------- 管理者用一覧（拠点別集約） ----------------------
+
+    /** データ一覧を取得・描画する */
+    function loadDataList() {
+      const tableBody = document.getElementById('dataTableBody');
+      tableBody.innerHTML = '<tr><td colspan="8">データを読み込み中です...</td></tr>';
+      
+      google.script.run
+        .withSuccessHandler(renderDataList)
+        .getAllDataForAdmin();
+    }
+
+    /** 取得したデータをHTMLテーブルに描画する */
+    function renderDataList(data) {
+      ALL_DATA_CACHE = data;
+      const tableBody = document.getElementById('dataTableBody');
+      tableBody.innerHTML = ''; 
+      
+      if (data.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="8">現在、入力データはありません。</td></tr>';
+        return;
+      }
+      
+      const limitedData=data.slice(0,15);
+      limitedData.forEach(item => {
+        const row = tableBody.insertRow();
+        
+        const actionCell = row.insertCell();
+        actionCell.innerHTML = `
+          <button class="action-btn edit-btn" onclick="editAggregatedData('${item.warehouse}', '${item.inputDate}')">編集</button>
+          <button class="action-btn delete-btn" onclick="confirmDelete('${item.warehouse}', '${item.inputDate}')">削除</button>
+        `;
+        
+        row.insertCell().textContent = item.inputDate;
+        row.insertCell().textContent = item.warehouse;
+        row.insertCell().textContent = `${item.nonAisleVacancyTotal} 枚`;
+        row.insertCell().textContent = item.tonnage.inboundT;
+        row.insertCell().textContent = item.tonnage.outboundT;
+        row.insertCell().textContent = item.tonnage.stockT;
+        row.insertCell().textContent = item.latestTimestampString; 
+      });
+    }
+
+    /** 編集ボタンクリック時の処理 (フォームにデータを読み込む) */
+    function editAggregatedData(warehouse, date) {
+        // フォームの状態をリセット
+        resetForm();
+        
+        // タブを「空き登録」に切り替える
+        openTab('register');
+
+        // 編集対象の日付と拠点をフォームに設定
+        document.getElementById('inputDate').value = date.replace(/\//g, '-');
+        document.getElementById('registerWarehouseSelect').value = warehouse;
+        document.getElementById('vacancyWarehouseName').textContent = warehouse;
+        document.getElementById('tonnageWarehouseName').textContent = warehouse;
+        
+        // t数フォームのhiddenフィールドを更新
+        document.getElementById('tonnageWarehouse').value = warehouse;
+        document.getElementById('tonnageDate').value = date.replace(/\//g, '-');
+        document.getElementById('tonnageSubmitButton').disabled = false;
+
+        // 【追加】戻るボタンを表示
+        document.getElementById('backToBulkButton').style.display = 'block';
+
+        // データ取得ボタンをクリックして、該当のデータをフォームに読み込ませる
+        loadKubanData();
+        
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /** 【新規】一括入力モードに戻る処理 */
+    function backToBulkMode() {
+        // 戻るボタンを非表示に戻す
+        document.getElementById('backToBulkButton').style.display = 'none';
+        
+        // データ取得ボタンを有効化し、再読み込みを促す
+        document.getElementById('loadKubanButton').disabled = false;
+        document.getElementById('kubanInputArea').innerHTML = '<p style="text-align: center; color: #666;">拠点・日付の変更や、データの一括入力を行う場合は、「空き枚数取得」ボタンを押してください。</p>';
+        document.getElementById('responseMessage').style.display = 'none';
+    }
+
+
+    /** 削除ボタンクリック時の確認と実行 */
+    function confirmDelete(warehouse, date) {
+      const formattedDate = date.replace(/\//g, '-');
+      if (confirm(`【警告】\n\n${warehouse} の ${date} に登録された\n\n「倉番ごとの空き枚数データ」と「拠点ごとのt数データ」の\n\nすべての入力行が削除されます。\n\n本当に削除を実行しますか？`)) {
+        google.script.run
+          .withSuccessHandler(handleDeleteResponse)
+          .deleteData(warehouse, formattedDate);
+      }
+    }
+
+    /** 削除後の応答処理 */
+    function handleDeleteResponse(result) {
+      const messageDiv = document.getElementById('responseMessage');
+      messageDiv.textContent = result.message;
+      messageDiv.style.display = 'block';
+      
+      if (result.status === 'success') {
+        messageDiv.className = 'success';
+        loadDataList(); 
+        const currentWarehouse = document.getElementById('registerWarehouseSelect').value;
+        const currentDate = document.getElementById('inputDate').value;
+
+        if(currentWarehouse && currentDate) {
+            loadKubanData();
+        }
+      } else {
+        messageDiv.className = 'error';
+      }
+    }
+    
+    // 省略されたダッシュボード関連の関数は変更せず維持してください。
+    // ---------------------- 2. 空き状況確認ダッシュボード ----------------------
+
+    /** ダッシュボードをロードし、データを描画する */
+    function loadDashboard() {
+        const date = document.getElementById('confirmDate').value;
+        const warehouse = document.getElementById('confirmWarehouseSelect').value;
+        const summaryArea = document.getElementById('summaryTableArea');
+        const chartDiv = document.getElementById('chart_div');
+
+        if (!date) {
+            summaryArea.innerHTML = '<p style="text-align: center;">確認対象日付を選択してください。</p>';
+            chartDiv.innerHTML = '';
+            return;
+        }
+
+        summaryArea.innerHTML = '<p style="text-align: center;">データを読み込み中です...</p>';
+        chartDiv.innerHTML = '';
+
+        google.script.run
+            .withSuccessHandler(renderDashboard)
+            .withFailureHandler(err => {
+                summaryArea.innerHTML = `<p style="text-align: center; color: red;">データ取得エラー: ${err}</p>`;
+            })
+            .getVacancyDashboardData(date, warehouse);
+    }
+
+    /** 取得したダッシュボードデータを描画する */
+    function renderDashboard(data) {
+        const summaryArea = document.getElementById('summaryTableArea');
+      // summaries配列の存在をチェック
+        if (!data || !Array.isArray(data.summaries)) {
+            summaryArea.innerHTML = '<p style="text-align:center;color:red;">データ形式が不正です。</p>';
+            document.getElementById('chart_div').innerHTML = '';
+            return;
+          }
+
+        if (data.summaries.length === 0 && (!data.overall || Object.keys(data.overall).length===0)){
+            summaryArea.innerHTML = '<p style="text-align: center;">該当する日付と拠点にはデータがありません。</p>';
+            document.getElementById('chart_div').innerHTML = '';
+            return;
+        }
+
+        const overall = data.overall ||{
+            totalNonAisleVacancy:0,totalKubans:0,totalNonAisleCapacity:0,
+            totalStockT:0,totalInboundT:0,totalOutboundT:0,utilizationRate:0
+           };
+        const overallEmptyRate=100-parseFloat(overall.utilizationRate|| 0);
+
+        const summaryTable = `
+            <table class="summary-table">
+                <thead>
+                    <tr>
+                        <th colspan="2">全体概要 (${document.getElementById('confirmDate').value})</th>
+                        <th>空き枚数合計 (倉番数)</th>
+                        <th>通路置き枚数</th> <th>最大収容枚数合計</th>
+                        <th>利用率</th>
+                        <th>在庫t数合計</th>
+                        <th>入庫t数合計</th>
+                        <th>出庫t数合計</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td colspan="2">【全体】</td>
+                        <td>${Number(overall.totalNonAisleVacancy||0)} 枚 (${overall.totalKubans} 倉番)</td>
+                        <td>${Number(overall.totalAisleStock || 0)} 枚</td> <td>${Number(overall.totalNonAisleCapacity||0)}枚</td>
+                        <td class="${(100-overall.utilizationRate) > 50 ? 'rate-good' : (100-overall.utilizationRate)> 20 ? 'rate-warn' : 'rate-danger'}">
+                            ${(100-overall.utilizationRate).toFixed(1)} %
+                        </td>
+                        <td>${Number(overall.totalStockT|| 0).toFixed(1)} t</td>
+                        <td>${Number(overall.totalInboundT|| 0).toFixed(1)} t</td>
+                        <td>${Number(overall.totalOutboundT || 0).toFixed(1)} t</td>
+                    </tr>
+                </tbody>
+            </table>
+        `;
+        
+        let detailTableHtml = '';
+        if (data.summaries.length >= 1) {
+             detailTableHtml = `
+                <h4 style="margin-top: 30px;">拠点別 詳細</h4>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>拠点</th>
+                            <th>空き枚数 (倉番数)</th>
+                            <th>通路置き枚数</th> <th>最大収容枚数</th>
+                            <th>利用率</th>
+                            <th>在庫t数</th>
+                            <th>入庫t数</th>
+                            <th>出庫t数</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${data.summaries.map(s =>{
+                          const emptyRate=100-parseFloat(s.utilizationRate|| 0);
+                          const rateClass=emptyRate >50 ? 'rate-good' : emptyRate > 20 ? 'rate-warn' : 'rate-danger';
+                          const stockT=Number(s.tonnage?.stockT || 0).toFixed(1);
+                          const inboundT=Number(s.tonnage?.inboundT||0).toFixed(1);
+                          const outboundT=Number(s.tonnage?.outboundT|| 0).toFixed(1);
+                          return `
+                            <tr>
+                                <td>${s.warehouse}</td>
+                                <td>${Number(s.totalNonAisleVacancy || 0)} 枚 (${Number(s.kubanCount || 0)} 倉番)</td>
+                                <td>${Number(s.totalAisleStock|| 0)} 枚</td> <td>${Number(s.totalNonAisleCapacity || 0)} 枚</td>                   
+                                <td class="${rateClass}">${emptyRate.toFixed(1)} %</td>
+                                <td>${stockT} t</td>
+                                <td>${inboundT} t</td>
+                                <td>${outboundT} t</td>
+
+                            </tr>
+                        `}).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+
+        summaryArea.innerHTML = summaryTable + detailTableHtml;
+        summaryArea.style.display='block';
+        document.getElementById('chart_div').style.display='block';
+
+        drawChart(data.summaries);
+    }
+
+    /** Google Chart APIでグラフを描画する */
+    function drawChart(summaryData) {
+      
+        if (!summaryData || summaryData.length === 0) {
+            document.getElementById('chart_div').innerHTML = '<p style="text-align: center; color: #666;">グラフ表示に必要なデータがありません。</p>';
+            return;
+        }
+       const run =()=>{ 
+        const data = new google.visualization.DataTable();
+        data.addColumn('string', '拠点');
+        data.addColumn('number', '利用率');
+        data.addColumn({ type: 'string', role: 'style' }); // 色/スタイル設定
+
+        const chartRows = summaryData.map(s => {
+            const emptyRate =100-parseFloat(s.utilizationRate|| 0);
+            let color = 'green';
+            if (emptyRate < 20) color = 'red';
+            else if (emptyRate < 50) color = 'orange';
+            
+            return [s.warehouse, parseFloat(emptyRate), `color: ${color}`];
+        });
+
+        data.addRows(chartRows);
+
+        const options = {
+            title: '拠点別 利用率',
+            hAxis: { title: '拠点' },
+            vAxis: { 
+                title: '利用率 (%)', 
+                minValue: 0, 
+                maxValue: 100,
+                format: '#\'%\''
+            },
+            legend: { position: 'none' },
+            height: 400
+        };
+
+        const chart = new google.visualization.ColumnChart(document.getElementById('chart_div'));
+        chart.draw(data,options);
+        //if (google && google.charts && google.visualization){
+        //  run();
+      
+         //google.charts.setOnLoadCallback(run)
+       } 
+      run(); 
+    }
+  </script>
+</body>
+</html>
